@@ -31,7 +31,7 @@ jobs:
           node-version: 20
 
       - name: Установить зависимости
-        run: npm install --no-audit --no-fund
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Проверить TypeScript
         run: npm run lint
@@ -75,12 +75,12 @@ jobs:
 
       - name: Установить зависимости и собрать веб-клиент
         run: |
-          npm install --no-audit --no-fund
+          npm install --legacy-peer-deps --no-audit --no-fund
           npm run build
 
       - name: Установить Capacitor для Android
         run: |
-          npm install --no-save @capacitor/core@^6.1.0 @capacitor/cli@^6.1.0 @capacitor/android@^6.1.0
+          npm install --legacy-peer-deps --no-save @capacitor/core@^6.1.0 @capacitor/cli@^6.1.0 @capacitor/android@^6.1.0
 
       - name: Инициализировать Android-проект и настроить горизонтальный режим
         shell: bash
@@ -160,7 +160,7 @@ jobs:
 
       - name: Установить зависимости и собрать игру
         run: |
-          npm install --no-audit --no-fund
+          npm install --legacy-peer-deps --no-audit --no-fund
           npm run build
 
       - name: Подготовить иконку для ПК-сборки
@@ -176,7 +176,7 @@ jobs:
           fi
 
       - name: Установить Electron и electron-builder
-        run: npm install --no-save electron electron-builder
+        run: npm install --legacy-peer-deps --no-save electron electron-builder
 
       - name: Собрать установочный файл (${{ matrix.label }})
         run: npx electron-builder --${{ matrix.target }} --config electron-builder.yml --publish never
@@ -221,6 +221,7 @@ jobs:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: ${{ steps.meta.outputs.title }}
           generate_release_notes: true
+          fail_on_unmatched_files: false
           files: |
             dist-release/STRIKEPOINT-android.apk
             dist-release/STRIKEPOINT-Windows-*.exe

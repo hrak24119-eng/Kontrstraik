@@ -2,7 +2,6 @@
   "appId": "com.strikepoint.fps",
   "appName": "STRIKEPOINT",
   "webDir": "dist",
-  "bundledWebRuntime": false,
   "server": {
     "androidScheme": "https"
   },
