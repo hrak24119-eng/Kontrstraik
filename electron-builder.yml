@@ -17,7 +17,6 @@ win:
   icon: build/icon.png
   target:
     - portable
-    - nsis
   artifactName: STRIKEPOINT-Windows-${version}-${arch}.${ext}
 linux:
   icon: build/icon.png

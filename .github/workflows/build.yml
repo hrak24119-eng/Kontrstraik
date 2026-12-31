@@ -67,20 +67,29 @@ jobs:
         with:
           node-version: 20
 
-      - name: Настроить Java 17
+      - name: Настроить Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
+
+      - name: Настроить Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Установить компоненты Android SDK 35
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" >/dev/null
 
       - name: Установить зависимости и собрать веб-клиент
         run: |
           npm install --legacy-peer-deps --no-audit --no-fund
           npm run build
 
-      - name: Установить Capacitor для Android
+      - name: Установить Capacitor 7 для Android
         run: |
-          npm install --legacy-peer-deps --no-save @capacitor/core@^6.1.0 @capacitor/cli@^6.1.0 @capacitor/android@^6.1.0
+          npm install --legacy-peer-deps --no-save @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0
 
       - name: Инициализировать Android-проект и настроить горизонтальный режим
         shell: bash
@@ -109,7 +118,7 @@ jobs:
                   const dir = `android/app/src/main/res/mipmap-${dpi}`;
                   fs.mkdirSync(dir, { recursive: true });
                   for (const name of ["ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"]) {
-                    await sharp(process.env.ICON_SRC).resize(size, size, { fit: "cover" }).png().toFile(`${dir}/${name}`);
+                    await sharp(process.env.ICON_SRC).resize(size, size, { fit: "cover" }).ensureAlpha().png().toFile(`${dir}/${name}`);
                   }
                 }
               })().catch((err) => { console.error(err); process.exit(1); });
@@ -180,6 +189,7 @@ jobs:
             fs.mkdirSync("build", { recursive: true });
             sharp("src/assets/images/game_icon_final_1798730191795.jpg")
               .resize(512, 512, { fit: "cover" })
+              .ensureAlpha()
               .png()
               .toFile("build/icon.png")
               .then(() => console.log("icon ready"))
