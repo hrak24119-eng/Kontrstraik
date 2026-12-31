@@ -1,15 +1,20 @@
 {
-  "name": "react-example",
+  "name": "strikepoint",
   "private": true,
   "version": "1.0.0",
+  "description": "STRIKEPOINT — кроссплатформенный тактический 3D-шутер 5x5",
+  "author": "STRIKEPOINT",
+  "homepage": "https://github.com",
+  "license": "MIT",
   "type": "module",
   "main": "desktop/main.cjs",
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=server.js",
+    "build:desktop-server": "esbuild server.ts --bundle --platform=node --format=cjs --external:vite --outfile=desktop/server.cjs",
     "start": "node server.js",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "rm -rf dist server.js desktop/server.cjs",
     "lint": "tsc --noEmit",
     "test": "tsx --test src/game/ballistics.test.ts src/game/actorMotion.test.ts"
   },

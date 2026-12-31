@@ -2,6 +2,7 @@
 
 const { app, BrowserWindow, dialog } = require('electron');
 const { spawn } = require('child_process');
+const fs = require('fs');
 const http = require('http');
 const net = require('net');
 const path = require('path');
@@ -58,7 +59,12 @@ function waitForServer(url, timeoutMs = 15000) {
 
 function startEmbeddedServer(port) {
   const appRoot = app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '..');
-  const serverEntry = path.join(appRoot, 'server.js');
+  const candidates = [
+    path.join(appRoot, 'server.cjs'),
+    path.join(appRoot, 'desktop', 'server.cjs'),
+    path.join(appRoot, 'server.js'),
+  ];
+  const serverEntry = candidates.find((p) => fs.existsSync(p)) || candidates[0];
   const distPath = path.join(appRoot, 'dist');
 
   const env = {

@@ -98,16 +98,22 @@ jobs:
 
           # Применить фирменную иконку игры для Android launcher
           ICON_SRC="src/assets/images/game_icon_final_1798730191795.jpg"
-          if [ -f "$ICON_SRC" ] && command -v convert >/dev/null 2>&1; then
-            for PAIR in "mdpi:48" "hdpi:72" "xhdpi:96" "xxhdpi:144" "xxxhdpi:192"; do
-              DPI="${PAIR%%:*}"
-              SIZE="${PAIR##*:}"
-              DIR="android/app/src/main/res/mipmap-${DPI}"
-              mkdir -p "$DIR"
-              convert "$ICON_SRC" -resize "${SIZE}x${SIZE}^" -gravity center -extent "${SIZE}x${SIZE}" "$DIR/ic_launcher.png"
-              convert "$ICON_SRC" -resize "${SIZE}x${SIZE}^" -gravity center -extent "${SIZE}x${SIZE}" "$DIR/ic_launcher_round.png"
-              convert "$ICON_SRC" -resize "${SIZE}x${SIZE}^" -gravity center -extent "${SIZE}x${SIZE}" "$DIR/ic_launcher_foreground.png"
-            done
+          if [ -f "$ICON_SRC" ]; then
+            npm install --legacy-peer-deps --no-save sharp
+            ICON_SRC="$ICON_SRC" node -e '
+              const fs = require("fs");
+              const sharp = require("sharp");
+              const sizes = [["mdpi", 48], ["hdpi", 72], ["xhdpi", 96], ["xxhdpi", 144], ["xxxhdpi", 192]];
+              (async () => {
+                for (const [dpi, size] of sizes) {
+                  const dir = `android/app/src/main/res/mipmap-${dpi}`;
+                  fs.mkdirSync(dir, { recursive: true });
+                  for (const name of ["ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"]) {
+                    await sharp(process.env.ICON_SRC).resize(size, size, { fit: "cover" }).png().toFile(`${dir}/${name}`);
+                  }
+                }
+              })().catch((err) => { console.error(err); process.exit(1); });
+            '
           fi
 
       - name: Собрать Android APK
@@ -162,18 +168,23 @@ jobs:
         run: |
           npm install --legacy-peer-deps --no-audit --no-fund
           npm run build
+          npm run build:desktop-server
 
       - name: Подготовить иконку для ПК-сборки
-        if: runner.os != 'Windows'
         shell: bash
         run: |
-          mkdir -p build
-          ICON_SRC="src/assets/images/game_icon_final_1798730191795.jpg"
-          if [ -f "$ICON_SRC" ] && command -v convert >/dev/null 2>&1; then
-            convert "$ICON_SRC" -resize 512x512^ -gravity center -extent 512x512 build/icon.png
-          elif [ -f "$ICON_SRC" ] && command -v sips >/dev/null 2>&1; then
-            sips -s format png -z 512 512 "$ICON_SRC" --out build/icon.png
-          fi
+          npm install --legacy-peer-deps --no-save sharp
+          node -e '
+            const fs = require("fs");
+            const sharp = require("sharp");
+            fs.mkdirSync("build", { recursive: true });
+            sharp("src/assets/images/game_icon_final_1798730191795.jpg")
+              .resize(512, 512, { fit: "cover" })
+              .png()
+              .toFile("build/icon.png")
+              .then(() => console.log("icon ready"))
+              .catch((err) => { console.error(err); process.exit(1); });
+          '
 
       - name: Установить Electron и electron-builder
         run: npm install --legacy-peer-deps --no-save electron electron-builder
