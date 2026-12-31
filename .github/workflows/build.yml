@@ -77,10 +77,13 @@ jobs:
         shell: bash
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          mkdir -p "$SDK_ROOT/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e\n8933bad161af4178b1185d1a37fbf41ea5269c55\n" >> "$SDK_ROOT/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" >> "$SDK_ROOT/licenses/android-sdk-preview-license"
           SDKMGR="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
           echo "Using sdkmanager: $SDKMGR"
           yes | "$SDKMGR" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
-          "$SDKMGR" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          yes | "$SDKMGR" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-35" "build-tools;35.0.0" >/dev/null 2>&1 || "$SDKMGR" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
@@ -89,9 +92,9 @@ jobs:
           npm install --legacy-peer-deps --no-audit --no-fund
           npm run build
 
-      - name: Установить Capacitor 7 для Android
+      - name: Установить Capacitor 7 и генератор иконок
         run: |
-          npm install --legacy-peer-deps --no-save @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0
+          npm install --legacy-peer-deps --no-save @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0 sharp
 
       - name: Инициализировать Android-проект и настроить горизонтальный режим
         shell: bash
@@ -102,15 +105,29 @@ jobs:
           fi
           npx cap sync android
 
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if [ -f "$MANIFEST" ] && ! grep -q "screenOrientation" "$MANIFEST"; then
-            sed -i '0,/<activity/{s/<activity/<activity android:screenOrientation="sensorLandscape"/}' "$MANIFEST"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "sdk.dir=$SDK_ROOT" > android/local.properties
+
+          # Проверить наличие нужного Android SDK из variables.gradle
+          COMPILE_SDK="$(grep -oE 'compileSdkVersion\s*=\s*[0-9]+' android/variables.gradle | grep -oE '[0-9]+' | head -n 1 || echo 35)"
+          if [ "$COMPILE_SDK" != "35" ]; then
+            SDKMGR="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
+            "$SDKMGR" --sdk_root="$SDK_ROOT" "platforms;android-${COMPILE_SDK}" "build-tools;${COMPILE_SDK}.0.0"
           fi
+
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(p, "utf8");
+            if (!xml.includes("screenOrientation")) {
+              xml = xml.replace("<activity", "<activity\n            android:screenOrientation=\"sensorLandscape\"");
+              fs.writeFileSync(p, xml, "utf8");
+            }
+          '
 
           # Применить фирменную иконку игры для Android launcher
           ICON_SRC="src/assets/images/game_icon_final_1798730191795.jpg"
           if [ -f "$ICON_SRC" ]; then
-            npm install --legacy-peer-deps --no-save sharp
             ICON_SRC="$ICON_SRC" node -e '
               const fs = require("fs");
               const sharp = require("sharp");
@@ -131,9 +148,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          test -d node_modules/@capacitor/android/capacitor
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --console=plain --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk ../STRIKEPOINT-android.apk
 
       - name: Загрузить APK-артефакт
