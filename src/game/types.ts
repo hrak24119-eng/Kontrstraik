@@ -322,6 +322,9 @@ export interface RoomSummary {
   maxPlayers: number;
   botsCount: number;
   phase: RoundPhase;
+  code?: string;
+  source?: 'ws' | 'p2p' | 'local';
+  hostId?: string;
 }
 
 export interface MatchSnapshot {

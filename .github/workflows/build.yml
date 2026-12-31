@@ -13,6 +13,11 @@ on:
         required: false
         default: false
         type: boolean
+      server_url:
+        description: "Адрес онлайн-сервера для APK (например, https://ваш-сервер.run.app)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -91,6 +96,8 @@ jobs:
         run: |
           npm install --legacy-peer-deps --no-audit --no-fund
           npm run build
+        env:
+          VITE_PUBLIC_WS_URL: ${{ inputs.server_url || vars.PUBLIC_SERVER_URL || '' }}
 
       - name: Установить Capacitor 7 и генератор иконок
         run: |

@@ -11,10 +11,10 @@ import { TitleScreen } from './components/TitleScreen';
 import { audio } from './game/audio';
 import { detectMobileDevice } from './game/device';
 import { HudSnapshot, StrikepointEngine } from './game/engine';
+import { P2PNetworkService } from './game/p2pNetwork';
 import { loadProfile, loadSettings, saveProfile, saveSettings } from './game/storage';
 import {
   getLocalFallbackRooms,
-  isNativeMobileContainer,
   resolveWebSocketUrl,
   WsConnectionStatus,
 } from './game/wsUrl';
@@ -40,6 +40,7 @@ export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<StrikepointEngine | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const p2pRef = useRef<P2PNetworkService | null>(null);
 
   const [profile, setProfile] = useState<PlayerProfile>(() => loadProfile());
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
@@ -51,7 +52,9 @@ export default function App() {
   const [tabHeld, setTabHeld] = useState(false);
 
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('offline');
+  const [p2pStatus, setP2pStatus] = useState<WsConnectionStatus>('connecting');
   const [wsError, setWsError] = useState<string | null>(null);
+  const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
   const [serverAddress, setServerAddress] = useState<string>(() => {
     try {
       return localStorage.getItem(SERVER_ADDR_KEY) || '';
@@ -60,7 +63,8 @@ export default function App() {
     }
   });
   const [lanUrls, setLanUrls] = useState<string[]>([]);
-  const [rooms, setRooms] = useState<RoomSummary[]>([]);
+  const [wsRooms, setWsRooms] = useState<RoomSummary[]>([]);
+  const [p2pRooms, setP2pRooms] = useState<RoomSummary[]>([]);
   const [matchReward, setMatchReward] = useState(0);
 
   const profileRef = useRef(profile);
@@ -97,6 +101,61 @@ export default function App() {
     saveSettings(next);
     engineRef.current?.updateSettings(next);
   };
+
+  const sendActiveGameMessage = (msg: ClientMessage) => {
+    if (p2pRef.current?.isActiveInRoom()) {
+      p2pRef.current.sendGameMessage(msg);
+      return;
+    }
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(msg));
+    }
+  };
+
+  const handleIncomingServerMessage = (msg: ServerMessage) => {
+    if (msg.type === 'rooms_list') {
+      setWsRooms(msg.rooms);
+    } else if (msg.type === 'joined_room') {
+      setMpOpen(false);
+      setBuyOpen(false);
+      setInventoryOpen(false);
+      setWsError(null);
+      engineRef.current?.enterOnlineMatch(msg.playerId, msg.snapshot);
+      const code = p2pRef.current?.getActiveRoomCode();
+      if (code) {
+        engineRef.current?.handleServerAnnouncement(
+          `Онлайн-комната открыта · Код для друзей: ${code}`,
+          'gold'
+        );
+      } else if (msg.replacedBotName) {
+        engineRef.current?.handleServerAnnouncement(
+          `Вы заменили ${msg.replacedBotName} в команде ${msg.team}`,
+          msg.team === 'CT' ? 'ct' : 't'
+        );
+      }
+    } else if (msg.type === 'snapshot') {
+      engineRef.current?.applyServerSnapshot(msg.snapshot);
+    } else if (msg.type === 'shot') {
+      engineRef.current?.handleServerShot(msg.event);
+    } else if (msg.type === 'kill') {
+      engineRef.current?.handleServerKill(msg.entry);
+    } else if (msg.type === 'announcement') {
+      engineRef.current?.handleServerAnnouncement(msg.text, msg.tone);
+    } else if (msg.type === 'grenade_explode') {
+      engineRef.current?.handleServerGrenadeExplode(
+        msg.grenadeId,
+        msg.grenadeType,
+        msg.x,
+        msg.y,
+        msg.z
+      );
+    } else if (msg.type === 'error') {
+      setWsError(msg.message);
+    }
+  };
+
+  const handleIncomingRef = useRef(handleIncomingServerMessage);
+  handleIncomingRef.current = handleIncomingServerMessage;
 
   // Initialize Three.js engine once
   useEffect(() => {
@@ -154,9 +213,45 @@ export default function App() {
       }
     );
 
+    engine.attachOnlineHandlers({
+      sendState: (a) =>
+        sendActiveGameMessage({
+          type: 'player_state',
+          x: a.x,
+          y: a.y,
+          z: a.z,
+          vx: a.vx,
+          vy: a.vy,
+          vz: a.vz,
+          yaw: a.yaw,
+          pitch: a.pitch,
+          crouching: a.crouching,
+          activeWeapon: a.activeWeapon,
+          ammo: a.ammo,
+          reserveAmmo: a.reserveAmmo,
+          reloading: a.reloading,
+        }),
+      sendShot: (weaponId, ox, oy, oz, dx, dy, dz) =>
+        sendActiveGameMessage({
+          type: 'player_shoot',
+          weaponId,
+          ox,
+          oy,
+          oz,
+          dx,
+          dy,
+          dz,
+          spreadSeed: Math.random(),
+        }),
+      sendBuy: (itemId) => sendActiveGameMessage({ type: 'player_buy', itemId }),
+      sendGrenade: (grenadeType, ox, oy, oz, vx, vy, vz) =>
+        sendActiveGameMessage({ type: 'player_throw_grenade', grenadeType, ox, oy, oz, vx, vy, vz }),
+      sendPlant: (active) => sendActiveGameMessage({ type: 'player_plant_state', active }),
+      sendDefuse: (active) => sendActiveGameMessage({ type: 'player_defuse_state', active }),
+    });
+
     engineRef.current = engine;
 
-    // Auto-start if ?autostart=1 is present (great for instant launch & tests)
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
       engine.startPlaying(false);
@@ -168,9 +263,34 @@ export default function App() {
     };
   }, []);
 
-  const connectToWsRef = useRef<(addr?: string) => void>(() => {});
+  // Initialize built-in zero-config Online P2P Multiplayer (WebRTC + WSS MQTT signaling + CGNAT fallback)
+  useEffect(() => {
+    const p2p = new P2PNetworkService({
+      onStatus: (st) => setP2pStatus(st),
+      onRoomsChange: (next) => setP2pRooms(next),
+      onServerMessage: (msg) => handleIncomingRef.current(msg),
+      onRoomCodeChange: (code) => setActiveRoomCode(code),
+      onError: (err) => setWsError(err),
+    });
+    p2pRef.current = p2p;
+    p2p.start();
 
-  // Connect to non-Firebase WebSocket multiplayer server (/ws) with clean timeout (never loops infinitely on APK)
+    const handleUnload = () => p2p.leaveActiveRoom();
+    window.addEventListener('beforeunload', handleUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleUnload);
+      p2p.dispose();
+      p2pRef.current = null;
+    };
+  }, []);
+
+  const connectToWsRef = useRef<(addr?: string) => void>(() => {});
+  const serverAddressRef = useRef(serverAddress);
+  serverAddressRef.current = serverAddress;
+  const wsStatusRef = useRef(wsStatus);
+  wsStatusRef.current = wsStatus;
+
+  // Optional same-origin / LAN WebSocket server (/ws) for dedicated PC/Web hosts
   useEffect(() => {
     let disposed = false;
     let connectTimeout = 0;
@@ -206,12 +326,10 @@ export default function App() {
 
       if (!targetUrl) {
         setWsStatus('offline');
-        setWsError(
-          activeAddr.trim()
-            ? 'Некорректный адрес сервера. Пример: 192.168.1.42:3000'
-            : null
-        );
-        setRooms([]);
+        if (activeAddr.trim()) {
+          setWsError('Некорректный адрес сервера. Пример: 192.168.1.42:3000');
+        }
+        setWsRooms([]);
         return;
       }
 
@@ -236,14 +354,14 @@ export default function App() {
           }
           if (!disposed) {
             setWsStatus('offline');
-            setWsError(
-              activeAddr.trim()
-                ? `Сервер ${activeAddr.trim()} не ответил. Проверьте IP и что игра запущена на ПК, или войдите в локальный матч ниже.`
-                : 'Сервер недоступен — доступны локальные матчи 5×5 с ботами ниже.'
-            );
+            if (activeAddr.trim()) {
+              setWsError(
+                `Сервер ${activeAddr.trim()} не ответил. Проверьте IP или используйте онлайн-комнаты P2P.`
+              );
+            }
           }
         }
-      }, 4500);
+      }, 4000);
 
       ws.onopen = () => {
         window.clearTimeout(connectTimeout);
@@ -252,9 +370,11 @@ export default function App() {
         setWsError(null);
         send({ type: 'list_rooms' });
 
-        // Fetch LAN IP hints from /api/health so PC can display IP for phones on Wi-Fi
         try {
-          const httpBase = targetUrl.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:').replace(/\/ws$/i, '');
+          const httpBase = targetUrl
+            .replace(/^wss:/i, 'https:')
+            .replace(/^ws:/i, 'http:')
+            .replace(/\/ws$/i, '');
           fetch(`${httpBase}/api/health`)
             .then((r) => (r.ok ? r.json() : null))
             .then((data) => {
@@ -266,79 +386,13 @@ export default function App() {
         } catch {
           // Ignore optional LAN hint fetch errors
         }
-
-        engineRef.current?.attachOnlineHandlers({
-          sendState: (a) =>
-            send({
-              type: 'player_state',
-              x: a.x,
-              y: a.y,
-              z: a.z,
-              vx: a.vx,
-              vy: a.vy,
-              vz: a.vz,
-              yaw: a.yaw,
-              pitch: a.pitch,
-              crouching: a.crouching,
-              activeWeapon: a.activeWeapon,
-              ammo: a.ammo,
-              reserveAmmo: a.reserveAmmo,
-              reloading: a.reloading,
-            }),
-          sendShot: (weaponId, ox, oy, oz, dx, dy, dz) =>
-            send({
-              type: 'player_shoot',
-              weaponId,
-              ox,
-              oy,
-              oz,
-              dx,
-              dy,
-              dz,
-              spreadSeed: Math.random(),
-            }),
-          sendBuy: (itemId) => send({ type: 'player_buy', itemId }),
-          sendGrenade: (grenadeType, ox, oy, oz, vx, vy, vz) =>
-            send({ type: 'player_throw_grenade', grenadeType, ox, oy, oz, vx, vy, vz }),
-          sendPlant: (active) => send({ type: 'player_plant_state', active }),
-          sendDefuse: (active) => send({ type: 'player_defuse_state', active }),
-        });
       };
 
       ws.onmessage = (ev) => {
         if (disposed || wsRef.current !== ws) return;
         try {
           const msg = JSON.parse(String(ev.data)) as ServerMessage;
-          if (msg.type === 'rooms_list') {
-            setRooms(msg.rooms);
-          } else if (msg.type === 'joined_room') {
-            setMpOpen(false);
-            setBuyOpen(false);
-            setInventoryOpen(false);
-            engineRef.current?.enterOnlineMatch(msg.playerId, msg.snapshot);
-            if (msg.replacedBotName) {
-              engineRef.current?.handleServerAnnouncement(
-                `Вы заменили ${msg.replacedBotName} в команде ${msg.team}`,
-                msg.team === 'CT' ? 'ct' : 't'
-              );
-            }
-          } else if (msg.type === 'snapshot') {
-            engineRef.current?.applyServerSnapshot(msg.snapshot);
-          } else if (msg.type === 'shot') {
-            engineRef.current?.handleServerShot(msg.event);
-          } else if (msg.type === 'kill') {
-            engineRef.current?.handleServerKill(msg.entry);
-          } else if (msg.type === 'announcement') {
-            engineRef.current?.handleServerAnnouncement(msg.text, msg.tone);
-          } else if (msg.type === 'grenade_explode') {
-            engineRef.current?.handleServerGrenadeExplode(
-              msg.grenadeId,
-              msg.grenadeType,
-              msg.x,
-              msg.y,
-              msg.z
-            );
-          }
+          handleIncomingRef.current(msg);
         } catch {
           // Ignore malformed server payload
         }
@@ -349,7 +403,7 @@ export default function App() {
         window.clearTimeout(connectTimeout);
         setWsStatus('offline');
         if (activeAddr.trim()) {
-          setWsError(`Не удалось подключиться к ${activeAddr.trim()}. Проверьте адрес или играйте в локальный матч ниже.`);
+          setWsError(`Не удалось подключиться к ${activeAddr.trim()}. Проверьте адрес или играйте онлайн через P2P.`);
         }
       };
 
@@ -362,8 +416,23 @@ export default function App() {
 
     connectToWsRef.current = connect;
     connect();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && wsStatusRef.current === 'offline') {
+        const target = resolveWebSocketUrl(
+          window.location,
+          serverAddressRef.current,
+          import.meta.env.VITE_PUBLIC_WS_URL,
+          isCapacitorRuntime()
+        );
+        if (target) connect(serverAddressRef.current);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
     return () => {
       disposed = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
       window.clearTimeout(connectTimeout);
       wsRef.current?.close();
     };
@@ -422,21 +491,73 @@ export default function App() {
     connectToWsRef.current(cleaned);
   };
 
+  const leaveAnyOnlineMatch = () => {
+    p2pRef.current?.leaveActiveRoom();
+    sendWs({ type: 'leave_room' });
+  };
+
   const handleJoinRoom = (roomId: string, preferredTeam: Team | 'auto') => {
+    const nickname = settings.nickname || 'Боец';
+
+    // 1. Live remote P2P room
+    const remoteP2P = p2pRooms.find((r) => r.id === roomId && r.source === 'p2p');
+    if (remoteP2P) {
+      sendWs({ type: 'leave_room' });
+      void p2pRef.current?.joinRemoteRoom(remoteP2P, nickname, preferredTeam);
+      return;
+    }
+
+    // 2. Starter P2P quick slots (join active host if someone else created it, else host it live!)
+    if (roomId === 'p2p_slot_bastion' || roomId === 'p2p_slot_warmup') {
+      sendWs({ type: 'leave_room' });
+      const slotKey = roomId === 'p2p_slot_warmup' ? 'warmup' : 'bastion';
+      const existing = p2pRef.current?.findRoomBySlot(slotKey);
+      if (existing) {
+        void p2pRef.current?.joinRemoteRoom(existing, nickname, preferredTeam);
+        return;
+      }
+      p2pRef.current?.hostRoom({
+        name: slotKey === 'warmup' ? 'Разминка Mid 5×5 (Онлайн)' : 'Песчаный бастион #1 (Онлайн)',
+        mode: slotKey === 'warmup' ? 'deathmatch' : 'competitive',
+        difficulty: 'normal',
+        roundsToWin: slotKey === 'warmup' ? 10 : 5,
+        nickname,
+        preferredTeam,
+        slotKey,
+      });
+      return;
+    }
+
+    // 3. Dedicated WebSocket server room
     if (wsStatus === 'connected' && !roomId.startsWith('local_')) {
+      p2pRef.current?.leaveActiveRoom();
       sendWs({
         type: 'join_room',
         roomId,
-        nickname: settings.nickname || 'Боец',
+        nickname,
         preferredTeam,
       });
       return;
     }
+
+    // 4. Local offline bot match fallback
+    leaveAnyOnlineMatch();
     const mode: GameMode = roomId === 'local_dm' ? 'deathmatch' : 'competitive';
     const team: Team = preferredTeam === 'T' ? 'T' : 'CT';
     setMpOpen(false);
     engineRef.current?.initLocalMatch(mode, team);
     engineRef.current?.startPlaying();
+  };
+
+  const handleJoinByCode = (code: string, preferredTeam: Team | 'auto') => {
+    setWsError(null);
+    const room = p2pRef.current?.findRoomByCode(code);
+    if (!room) {
+      setWsError(`Комната с кодом «${code.trim()}» не найдена. Проверьте код или создайте свою комнату.`);
+      return;
+    }
+    sendWs({ type: 'leave_room' });
+    void p2pRef.current?.joinRemoteRoom(room, settings.nickname || 'Боец', preferredTeam);
   };
 
   const handleCreateRoom = (
@@ -445,6 +566,18 @@ export default function App() {
     difficulty: BotDifficulty,
     roundsToWin: number
   ) => {
+    if (p2pStatus === 'connected' && wsStatus !== 'connected') {
+      sendWs({ type: 'leave_room' });
+      p2pRef.current?.hostRoom({
+        name,
+        mode,
+        difficulty,
+        roundsToWin,
+        nickname: settings.nickname || 'Боец',
+        preferredTeam: 'CT',
+      });
+      return;
+    }
     if (wsStatus === 'connected') {
       sendWs({ type: 'create_room', name, mode, difficulty, roundsToWin });
       return;
@@ -460,12 +593,71 @@ export default function App() {
       const orient = screen.orientation as unknown as { lock?: (mode: string) => Promise<void> };
       await orient?.lock?.('landscape');
     } catch {
-      // Orientation lock not supported on all browsers; CSS prompt handles guidance gracefully
+      // Orientation lock not supported on all browsers
     }
   };
 
-  const displayedRooms = wsStatus === 'connected' ? rooms : getLocalFallbackRooms();
-  const totalOnlinePlayers = rooms.reduce((acc, r) => acc + r.realPlayers, 0);
+  const combinedStatus: WsConnectionStatus =
+    wsStatus === 'connected' || p2pStatus === 'connected'
+      ? 'connected'
+      : wsStatus === 'connecting' || p2pStatus === 'connecting'
+        ? 'connecting'
+        : 'offline';
+
+  const buildDisplayedRooms = (): RoomSummary[] => {
+    if (combinedStatus !== 'connected') {
+      return getLocalFallbackRooms();
+    }
+    const list: RoomSummary[] = [];
+    if (wsStatus === 'connected') {
+      list.push(...wsRooms);
+    }
+    for (const pr of p2pRooms) {
+      if (!list.some((r) => r.id === pr.id)) {
+        list.push(pr);
+      }
+    }
+    if (wsStatus !== 'connected' && p2pStatus === 'connected') {
+      const hasBastion = p2pRooms.some((r) => (r as { slotKey?: string }).slotKey === 'bastion');
+      const hasWarmup = p2pRooms.some((r) => (r as { slotKey?: string }).slotKey === 'warmup');
+      if (!hasBastion) {
+        list.push({
+          id: 'p2p_slot_bastion',
+          name: 'Песчаный бастион #1 (Онлайн)',
+          mode: 'competitive',
+          difficulty: 'normal',
+          round: 1,
+          scoreCT: 0,
+          scoreT: 0,
+          realPlayers: 0,
+          maxPlayers: 10,
+          botsCount: 10,
+          phase: 'buy',
+          source: 'p2p',
+        });
+      }
+      if (!hasWarmup) {
+        list.push({
+          id: 'p2p_slot_warmup',
+          name: 'Разминка Mid 5×5 (Онлайн)',
+          mode: 'deathmatch',
+          difficulty: 'normal',
+          round: 1,
+          scoreCT: 0,
+          scoreT: 0,
+          realPlayers: 0,
+          maxPlayers: 10,
+          botsCount: 10,
+          phase: 'live',
+          source: 'p2p',
+        });
+      }
+    }
+    return list;
+  };
+
+  const displayedRooms = buildDisplayedRooms();
+  const totalOnlinePlayers = displayedRooms.reduce((acc, r) => acc + r.realPlayers, 0);
   const currentScreen = hud?.screen ?? 'title';
   const modalOpen = buyOpen || inventoryOpen || mpOpen;
 
@@ -490,7 +682,20 @@ export default function App() {
           }}
           onOpenMultiplayer={() => {
             setMpOpen(true);
-            if (wsStatus === 'connected') sendWs({ type: 'list_rooms' });
+            setWsError(null);
+            if (wsStatus === 'connected') {
+              sendWs({ type: 'list_rooms' });
+            } else if (
+              wsStatus === 'offline' &&
+              resolveWebSocketUrl(
+                window.location,
+                serverAddress,
+                import.meta.env.VITE_PUBLIC_WS_URL,
+                isCapacitorRuntime()
+              )
+            ) {
+              connectToWsRef.current(serverAddress);
+            }
           }}
           onOpenInventory={() => setInventoryOpen(true)}
         />
@@ -577,26 +782,38 @@ export default function App() {
         />
       )}
 
-      {/* Real WebSocket Multiplayer Room Browser */}
+      {/* Online Multiplayer Room Browser (WebSocket + Zero-Config P2P WebRTC/MQTT) */}
       {mpOpen && (
         <MultiplayerModal
-          status={wsStatus}
+          status={combinedStatus}
           wsError={wsError}
-          isNativeApk={isNativeMobileContainer(window.location, isCapacitorRuntime())}
           rooms={displayedRooms}
           serverAddress={serverAddress}
           lanUrls={lanUrls}
           nickname={settings.nickname}
+          activeRoomCode={activeRoomCode}
           onRefresh={() => {
+            setWsError(null);
             if (wsStatus === 'connected') sendWs({ type: 'list_rooms' });
-            else connectToWsRef.current(serverAddress);
+            else if (
+              resolveWebSocketUrl(
+                window.location,
+                serverAddress,
+                import.meta.env.VITE_PUBLIC_WS_URL,
+                isCapacitorRuntime()
+              )
+            ) {
+              connectToWsRef.current(serverAddress);
+            }
+            if (p2pStatus === 'offline') p2pRef.current?.start();
           }}
           onConnectServer={handleConnectServer}
           onJoinRoom={handleJoinRoom}
+          onJoinByCode={handleJoinByCode}
           onCreateRoom={handleCreateRoom}
           onPlayOffline={(team) => {
             setMpOpen(false);
-            sendWs({ type: 'leave_room' });
+            leaveAnyOnlineMatch();
             engineRef.current?.initLocalMatch('competitive', team);
             engineRef.current?.startPlaying();
           }}
@@ -611,20 +828,24 @@ export default function App() {
       {currentScreen === 'paused' && hud && !modalOpen && (
         <PauseModal
           isOnline={hud.isOnline}
+          roomCode={activeRoomCode}
           team={hud.player.team}
           onResume={() => engineRef.current?.startPlaying()}
           onOpenInventory={() => setInventoryOpen(true)}
           onOpenMultiplayer={() => {
             setMpOpen(true);
-            sendWs({ type: 'list_rooms' });
+            setWsError(null);
+            if (wsStatus === 'connected') {
+              sendWs({ type: 'list_rooms' });
+            }
           }}
           onSwitchTeam={(nextTeam) => {
-            if (hud.isOnline) sendWs({ type: 'switch_team', team: nextTeam });
+            if (hud.isOnline) sendActiveGameMessage({ type: 'switch_team', team: nextTeam });
             else engineRef.current?.switchTeamLocal(nextTeam);
             engineRef.current?.startPlaying();
           }}
           onLeaveToTitle={() => {
-            sendWs({ type: 'leave_room' });
+            leaveAnyOnlineMatch();
             engineRef.current?.initLocalMatch('competitive', 'CT');
             engineRef.current?.setScreen('title');
           }}
@@ -642,6 +863,7 @@ export default function App() {
           headshots={hud.matchHeadshots}
           rewardCredits={matchReward}
           onPlayAgain={() => {
+            leaveAnyOnlineMatch();
             engineRef.current?.initLocalMatch(hud.mode, hud.player.team);
             engineRef.current?.startPlaying();
           }}

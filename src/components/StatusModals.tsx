@@ -4,6 +4,7 @@ import { Team } from '../game/types';
 
 interface PauseModalProps {
   isOnline: boolean;
+  roomCode?: string | null;
   team: Team;
   onResume: () => void;
   onOpenInventory: () => void;
@@ -14,6 +15,7 @@ interface PauseModalProps {
 
 export const PauseModal: React.FC<PauseModalProps> = ({
   isOnline,
+  roomCode,
   team,
   onResume,
   onOpenInventory,
@@ -27,6 +29,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         <h2 className="font-display font-bold text-3xl text-white">Пауза</h2>
         <p className="text-xs text-slate-400 mt-1">
           {isOnline ? 'Сетевой матч' : 'Локальный матч 5×5'} · Команда {team}
+          {roomCode ? ` · Код: ${roomCode}` : ''}
         </p>
       </div>
 

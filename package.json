@@ -16,7 +16,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js desktop/server.cjs",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/game/ballistics.test.ts src/game/actorMotion.test.ts src/game/wsUrl.test.ts"
+    "test": "tsx --test src/game/ballistics.test.ts src/game/actorMotion.test.ts src/game/wsUrl.test.ts src/game/simHost.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -27,6 +27,7 @@
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
+    "mqtt": "^5.18.1",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "three": "^0.188.0",
