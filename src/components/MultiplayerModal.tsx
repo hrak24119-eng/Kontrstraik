@@ -5,6 +5,8 @@ import { WsConnectionStatus } from '../game/wsUrl';
 
 interface MultiplayerModalProps {
   status: WsConnectionStatus;
+  wsError: string | null;
+  isNativeApk: boolean;
   rooms: RoomSummary[];
   serverAddress: string;
   lanUrls: string[];
@@ -19,6 +21,8 @@ interface MultiplayerModalProps {
 
 export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   status,
+  wsError,
+  isNativeApk,
   rooms,
   serverAddress,
   lanUrls,
@@ -48,13 +52,13 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-[#070a0f]/86">
-      <div className="w-full max-w-3xl max-h-[88vh] flex flex-col bg-[#11161e] border border-white/15 rounded-lg overflow-hidden shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-[#070a0f]/86">
+      <div className="w-full max-w-3xl max-h-[94vh] flex flex-col bg-[#11161e] border border-white/15 rounded-lg overflow-hidden shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-2.5 sm:py-3.5 border-b border-white/10">
           <div className="flex items-center gap-3 min-w-0">
             <Users className="w-5 h-5 text-[#58a6ff] shrink-0" />
-            <h2 className="font-display font-bold text-2xl text-white truncate">
+            <h2 className="font-display font-bold text-xl sm:text-2xl text-white truncate">
               Серверы 5×5
             </h2>
             <span
@@ -99,16 +103,16 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto tactical-scroll p-4 sm:p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto tactical-scroll p-3 sm:p-4 space-y-3">
           {/* Server connection bar (essential for mobile APK -> PC LAN / online server) */}
           <form
             onSubmit={handleConnectSubmit}
-            className="p-3 rounded bg-[#0d1219] border border-white/12 space-y-2"
+            className="p-2.5 sm:p-3 rounded bg-[#0d1219] border border-white/12 space-y-2"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
               <span className="flex items-center gap-1.5 font-semibold text-slate-200">
                 <Globe className="w-3.5 h-3.5 text-[#58a6ff]" />
-                Адрес сервера (для игры по Wi-Fi или сети)
+                Адрес сервера (Wi-Fi с ПК или онлайн-адрес)
               </span>
               {lanUrls.length > 0 && (
                 <span className="text-[11px] text-emerald-300 font-mono-num">
@@ -121,7 +125,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                 type="text"
                 value={addrInput}
                 onChange={(e) => setAddrInput(e.target.value)}
-                placeholder="Например: 192.168.1.42:3000 (или оставьте пустым)"
+                placeholder="Например: 192.168.1.42:3000 (или оставьте пустым для ботов)"
                 className="flex-1 min-w-[200px] px-3 py-1.5 rounded bg-[#151c26] border border-white/15 text-xs sm:text-sm text-white focus:outline-none focus:border-[#58a6ff]"
               />
               <button
@@ -143,6 +147,16 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                 </button>
               )}
             </div>
+            {wsError && (
+              <div className="text-[11px] text-amber-300">
+                {wsError}
+              </div>
+            )}
+            {!wsError && isNativeApk && status === 'offline' && !serverAddress && (
+              <div className="text-[11px] text-slate-400">
+                На телефоне сразу доступны матчи 5×5 с ботами ниже. Чтобы играть с ПК по Wi-Fi, запустите сервер на ПК и введите его IP выше.
+              </div>
+            )}
           </form>
 
           <div className="flex flex-wrap items-center justify-between gap-2">

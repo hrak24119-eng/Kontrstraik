@@ -14,6 +14,7 @@ import { HudSnapshot, StrikepointEngine } from './game/engine';
 import { loadProfile, loadSettings, saveProfile, saveSettings } from './game/storage';
 import {
   getLocalFallbackRooms,
+  isNativeMobileContainer,
   resolveWebSocketUrl,
   WsConnectionStatus,
 } from './game/wsUrl';
@@ -50,6 +51,7 @@ export default function App() {
   const [tabHeld, setTabHeld] = useState(false);
 
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('offline');
+  const [wsError, setWsError] = useState<string | null>(null);
   const [serverAddress, setServerAddress] = useState<string>(() => {
     try {
       return localStorage.getItem(SERVER_ADDR_KEY) || '';
@@ -204,22 +206,29 @@ export default function App() {
 
       if (!targetUrl) {
         setWsStatus('offline');
+        setWsError(
+          activeAddr.trim()
+            ? 'Некорректный адрес сервера. Пример: 192.168.1.42:3000'
+            : null
+        );
         setRooms([]);
         return;
       }
 
+      setWsError(null);
       setWsStatus('connecting');
       let ws: WebSocket;
       try {
         ws = new WebSocket(targetUrl);
       } catch {
         setWsStatus('offline');
+        setWsError('Не удалось открыть WebSocket-соединение по этому адресу.');
         return;
       }
       wsRef.current = ws;
 
       connectTimeout = window.setTimeout(() => {
-        if (ws.readyState !== WebSocket.OPEN) {
+        if (wsRef.current === ws && ws.readyState !== WebSocket.OPEN) {
           try {
             ws.close();
           } catch {
@@ -227,14 +236,20 @@ export default function App() {
           }
           if (!disposed) {
             setWsStatus('offline');
+            setWsError(
+              activeAddr.trim()
+                ? `Сервер ${activeAddr.trim()} не ответил. Проверьте IP и что игра запущена на ПК, или войдите в локальный матч ниже.`
+                : 'Сервер недоступен — доступны локальные матчи 5×5 с ботами ниже.'
+            );
           }
         }
       }, 4500);
 
       ws.onopen = () => {
         window.clearTimeout(connectTimeout);
-        if (disposed) return;
+        if (disposed || wsRef.current !== ws) return;
         setWsStatus('connected');
+        setWsError(null);
         send({ type: 'list_rooms' });
 
         // Fetch LAN IP hints from /api/health so PC can display IP for phones on Wi-Fi
@@ -291,6 +306,7 @@ export default function App() {
       };
 
       ws.onmessage = (ev) => {
+        if (disposed || wsRef.current !== ws) return;
         try {
           const msg = JSON.parse(String(ev.data)) as ServerMessage;
           if (msg.type === 'rooms_list') {
@@ -329,17 +345,18 @@ export default function App() {
       };
 
       ws.onerror = () => {
+        if (disposed || wsRef.current !== ws) return;
         window.clearTimeout(connectTimeout);
-        if (!disposed) {
-          setWsStatus('offline');
+        setWsStatus('offline');
+        if (activeAddr.trim()) {
+          setWsError(`Не удалось подключиться к ${activeAddr.trim()}. Проверьте адрес или играйте в локальный матч ниже.`);
         }
       };
 
       ws.onclose = () => {
+        if (disposed || wsRef.current !== ws) return;
         window.clearTimeout(connectTimeout);
-        if (!disposed) {
-          setWsStatus('offline');
-        }
+        setWsStatus('offline');
       };
     };
 
@@ -453,7 +470,7 @@ export default function App() {
   const modalOpen = buyOpen || inventoryOpen || mpOpen;
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#0d1117]">
+    <div className="relative w-screen h-[100dvh] overflow-hidden bg-[#0d1117]">
       {/* Isolated WebGL canvas container (never re-rendered by React state!) */}
       <div ref={mountRef} className="fixed inset-0 w-full h-full" />
 
@@ -466,6 +483,7 @@ export default function App() {
           profile={profile}
           onlineRoomsCount={displayedRooms.length}
           onlinePlayersCount={totalOnlinePlayers}
+          isMobile={touchActive}
           onStart={() => {
             if (isTouchDevice) void requestLandscapeFullscreen();
             engineRef.current?.startPlaying();
@@ -563,6 +581,8 @@ export default function App() {
       {mpOpen && (
         <MultiplayerModal
           status={wsStatus}
+          wsError={wsError}
+          isNativeApk={isNativeMobileContainer(window.location, isCapacitorRuntime())}
           rooms={displayedRooms}
           serverAddress={serverAddress}
           lanUrls={lanUrls}

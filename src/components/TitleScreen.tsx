@@ -6,6 +6,7 @@ interface TitleScreenProps {
   profile: PlayerProfile;
   onlineRoomsCount: number;
   onlinePlayersCount: number;
+  isMobile?: boolean;
   onStart: () => void;
   onOpenMultiplayer: () => void;
   onOpenInventory: () => void;
@@ -15,6 +16,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   profile,
   onlineRoomsCount,
   onlinePlayersCount,
+  isMobile = false,
   onStart,
   onOpenMultiplayer,
   onOpenInventory,
@@ -104,7 +106,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* Bottom single flat control hint line */}
       <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-300/85 hud-text-shadow">
         <div>
-          WASD Движение · ЛКМ Огонь · ПКМ Прицел · B Закупка · R Перезарядка · F Осмотр · E Бомба · Tab Счёт
+          {isMobile
+            ? 'Левый стик Движение · Правая сторона Обзор · Кнопки Огонь / Прицел / Прыжок / Закупка'
+            : 'WASD Движение · ЛКМ Огонь · ПКМ Прицел · B Закупка · R Перезарядка · F Осмотр · E Бомба · Tab Счёт'}
         </div>
         <div className="text-slate-400">Песчаный бастион · 5×5 · 16:9</div>
       </div>

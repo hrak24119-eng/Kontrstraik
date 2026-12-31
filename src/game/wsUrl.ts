@@ -15,8 +15,8 @@ export function isNativeMobileContainer(
 ): boolean {
   if (isCapacitorNative) return true;
   if (loc.protocol === 'capacitor:' || loc.protocol === 'file:') return true;
-  // Capacitor Android serves local bundle from https://localhost (no port)
-  if (loc.protocol === 'https:' && loc.hostname === 'localhost' && !loc.port) {
+  // Capacitor Android serves local bundle from http://localhost or https://localhost (no port)
+  if ((loc.protocol === 'https:' || loc.protocol === 'http:') && loc.hostname === 'localhost' && !loc.port) {
     return true;
   }
   return false;
