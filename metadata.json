@@ -1,0 +1,6 @@
+{
+  "name": "STRIKEPOINT",
+  "description": "Кроссплатформенный тактический 3D-шутер 5x5 с мультиплеером без Firebase, ботами с бесшовным входом игроков, закупкой оружия, реалистичной физикой, скинами и кейсами.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

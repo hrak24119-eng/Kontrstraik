@@ -1,0 +1,108 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Barlow Condensed", sans-serif;
+  --font-sans: "Manrope", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #0d1117;
+    color: #e6edf3;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-text-shadow {
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.78), 0 0 2px rgba(0, 0, 0, 0.92);
+}
+
+.touch-none-zone {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Custom sleek scrollbar for inventory & buy menu */
+.tactical-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.tactical-scroll::-webkit-scrollbar-track {
+  background: rgba(13, 17, 23, 0.5);
+}
+.tactical-scroll::-webkit-scrollbar-thumb {
+  background: rgba(210, 165, 90, 0.45);
+  border-radius: 3px;
+}
+.tactical-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(210, 165, 90, 0.75);
+}
+
+@keyframes hitmarkerFade {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.18);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+}
+
+.animate-hitmarker {
+  animation: hitmarkerFade 190ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes damageFlash {
+  0% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-damage-flash {
+  animation: damageFlash 360ms ease-out forwards;
+}
+
+/* Show horizontal rotation prompt automatically when a narrow device is held vertically */
+@media (orientation: portrait) and (max-width: 900px) {
+  .orientation-guard {
+    display: flex;
+  }
+}
+
+/* Compact landscape mobile tweaks (height <= 480px) */
+@media (orientation: landscape) and (max-height: 480px) {
+  .landscape-compact-radar {
+    width: 72px !important;
+    height: 72px !important;
+  }
+  .landscape-compact-pad {
+    padding: 0.75rem 1.25rem !important;
+  }
+}
+
