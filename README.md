@@ -61,6 +61,18 @@ npm start
 - `src/game/audio.ts` — процедурный Web Audio синтезатор всех звуков.
 - `src/components/` — HUD с радаром, меню закупки, рулетка кейсов, инвентарь, браузер серверов, мобильное управление.
 
+## Автосборка на GitHub (телефоны и ПК)
+
+В репозитории настроен workflow `.github/workflows/build.yml`. При каждом push в `main`/`master` GitHub Actions автоматически собирает:
+
+- **Android (телефоны)**: `STRIKEPOINT-android.apk` (горизонтальный режим + фирменная иконка).
+- **Windows (ПК)**: `STRIKEPOINT-Windows-*.exe` (portable и установщик NSIS).
+- **Linux (ПК)**: `STRIKEPOINT-Linux-*.AppImage`.
+- **macOS (ПК)**: `STRIKEPOINT-macOS-*.dmg`.
+- **Web / Server**: `STRIKEPOINT-web-server.tar.gz`.
+
+Готовые файлы доступны во вкладке **Actions → последний запуск → Artifacts**, а при отправке тега вида `v1.0.0` (или запуске вручную с флагом `create_release`) автоматически публикуются в **GitHub Releases**.
+
 ## Лицензия
 
 MIT

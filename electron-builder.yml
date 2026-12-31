@@ -1,0 +1,52 @@
+appId: com.strikepoint.fps
+productName: STRIKEPOINT
+asar: false
+directories:
+  output: release
+files:
+  - desktop/main.cjs
+  - package.json
+  - "!node_modules/electron/**"
+  - "!node_modules/electron-builder/**"
+  - "!node_modules/vite/**"
+  - "!node_modules/typescript/**"
+extraResources:
+  - from: dist
+    to: dist
+  - from: server.js
+    to: server.js
+  - from: package.json
+    to: package.json
+  - from: node_modules
+    to: node_modules
+    filter:
+      - "**/*"
+      - "!electron/**"
+      - "!electron-builder/**"
+      - "!vite/**"
+      - "!typescript/**"
+      - "!@types/**"
+      - "!three/**"
+      - "!lucide-react/**"
+      - "!tailwindcss/**"
+      - "!@tailwindcss/**"
+      - "!@vitejs/**"
+      - "!esbuild/**"
+      - "!tsx/**"
+      - "!autoprefixer/**"
+      - "!@capacitor/**"
+win:
+  target:
+    - portable
+    - nsis
+  artifactName: STRIKEPOINT-Windows-${version}-${arch}.${ext}
+linux:
+  target:
+    - AppImage
+  category: Game
+  artifactName: STRIKEPOINT-Linux-${version}-${arch}.${ext}
+mac:
+  target:
+    - dmg
+  category: public.app-category.action-games
+  artifactName: STRIKEPOINT-macOS-${version}-${arch}.${ext}

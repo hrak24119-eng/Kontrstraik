@@ -4,7 +4,6 @@ import http from "http";
 import path from "path";
 import fs from "fs";
 import { WebSocket, WebSocketServer } from "ws";
-import { createServer as createViteServer } from "vite";
 
 // src/game/mapData.ts
 var MAP_HALF_SIZE = 34;
@@ -2062,8 +2061,9 @@ async function bootstrap() {
     });
   });
   const isProd = process.env.NODE_ENV === "production";
-  const distPath = path.resolve(process.cwd(), "dist");
+  const distPath = process.env.DIST_PATH ? path.resolve(process.env.DIST_PATH) : path.resolve(process.cwd(), "dist");
   if (!isProd) {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false },
       appType: "spa"
@@ -2075,8 +2075,9 @@ async function bootstrap() {
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
-  server.listen(PORT, "0.0.0.0", () => {
-    console.log(`STRIKEPOINT server running on http://localhost:${PORT} (WebSocket /ws)`);
+  const host = process.env.HOST || "0.0.0.0";
+  server.listen(PORT, host, () => {
+    console.log(`STRIKEPOINT server running on http://${host === "0.0.0.0" ? "localhost" : host}:${PORT} (WebSocket /ws)`);
   });
 }
 bootstrap().catch((err) => {
