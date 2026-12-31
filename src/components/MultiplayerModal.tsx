@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
-import { Plus, RefreshCw, Users, X } from 'lucide-react';
+import { Globe, Plus, RefreshCw, Users, Wifi, WifiOff, X } from 'lucide-react';
 import { BotDifficulty, GameMode, RoomSummary, Team } from '../game/types';
+import { WsConnectionStatus } from '../game/wsUrl';
 
 interface MultiplayerModalProps {
-  connected: boolean;
+  status: WsConnectionStatus;
   rooms: RoomSummary[];
+  serverAddress: string;
+  lanUrls: string[];
   nickname: string;
   onRefresh: () => void;
+  onConnectServer: (address: string) => void;
   onJoinRoom: (roomId: string, team: Team | 'auto') => void;
   onCreateRoom: (name: string, mode: GameMode, difficulty: BotDifficulty, roundsToWin: number) => void;
   onPlayOffline: (team: Team) => void;
@@ -14,10 +18,13 @@ interface MultiplayerModalProps {
 }
 
 export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
-  connected,
+  status,
   rooms,
+  serverAddress,
+  lanUrls,
   nickname,
   onRefresh,
+  onConnectServer,
   onJoinRoom,
   onCreateRoom,
   onPlayOffline,
@@ -27,6 +34,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   const [roomName, setRoomName] = useState(`Комната ${nickname || 'Игрока'}`);
   const [mode, setMode] = useState<GameMode>('competitive');
   const [diff, setDiff] = useState<BotDifficulty>('normal');
+  const [addrInput, setAddrInput] = useState(serverAddress);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,28 +42,50 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
     setCreating(false);
   };
 
+  const handleConnectSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onConnectServer(addrInput);
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-[#070a0f]/86">
       <div className="w-full max-w-3xl max-h-[88vh] flex flex-col bg-[#11161e] border border-white/15 rounded-lg overflow-hidden shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
-          <div className="flex items-center gap-3">
-            <Users className="w-5 h-5 text-[#58a6ff]" />
-            <h2 className="font-display font-bold text-2xl text-white">
-              Сетевые матчи 5×5
+          <div className="flex items-center gap-3 min-w-0">
+            <Users className="w-5 h-5 text-[#58a6ff] shrink-0" />
+            <h2 className="font-display font-bold text-2xl text-white truncate">
+              Серверы 5×5
             </h2>
-            <span className="text-xs text-slate-400">
-              {connected ? 'WebSocket подключён' : 'Подключение к серверу...'}
+            <span
+              className={`flex items-center gap-1.5 text-xs shrink-0 ${
+                status === 'connected'
+                  ? 'text-emerald-400'
+                  : status === 'connecting'
+                    ? 'text-amber-300'
+                    : 'text-slate-400'
+              }`}
+            >
+              {status === 'connected' ? (
+                <Wifi className="w-3.5 h-3.5" />
+              ) : (
+                <WifiOff className="w-3.5 h-3.5" />
+              )}
+              {status === 'connected'
+                ? 'Онлайн'
+                : status === 'connecting'
+                  ? 'Подключение...'
+                  : 'Офлайн (боты)'}
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onRefresh}
               aria-label="Обновить список серверов"
               className="w-8 h-8 flex items-center justify-center rounded bg-white/5 hover:bg-white/12 text-slate-300 cursor-pointer"
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className={`w-4 h-4 ${status === 'connecting' ? 'animate-spin' : ''}`} />
             </button>
             <button
               type="button"
@@ -69,10 +99,51 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto tactical-scroll p-5 space-y-4">
-          <p className="text-xs text-slate-300 leading-relaxed">
-            Все матчи идут на выделенном WebSocket-сервере (без Firebase). Свободные слоты заняты ботами — любой игрок может подключиться по ходу раунда и заменить бота на выбранной стороне.
-          </p>
+        <div className="flex-1 overflow-y-auto tactical-scroll p-4 sm:p-5 space-y-4">
+          {/* Server connection bar (essential for mobile APK -> PC LAN / online server) */}
+          <form
+            onSubmit={handleConnectSubmit}
+            className="p-3 rounded bg-[#0d1219] border border-white/12 space-y-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+              <span className="flex items-center gap-1.5 font-semibold text-slate-200">
+                <Globe className="w-3.5 h-3.5 text-[#58a6ff]" />
+                Адрес сервера (для игры по Wi-Fi или сети)
+              </span>
+              {lanUrls.length > 0 && (
+                <span className="text-[11px] text-emerald-300 font-mono-num">
+                  IP этого сервера для телефона: {lanUrls[0]}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                value={addrInput}
+                onChange={(e) => setAddrInput(e.target.value)}
+                placeholder="Например: 192.168.1.42:3000 (или оставьте пустым)"
+                className="flex-1 min-w-[200px] px-3 py-1.5 rounded bg-[#151c26] border border-white/15 text-xs sm:text-sm text-white focus:outline-none focus:border-[#58a6ff]"
+              />
+              <button
+                type="submit"
+                className="px-3.5 py-1.5 rounded bg-[#23456b] hover:bg-[#2c5785] text-white text-xs font-semibold cursor-pointer"
+              >
+                {status === 'connecting' ? 'Проверка...' : 'Подключиться'}
+              </button>
+              {serverAddress && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddrInput('');
+                    onConnectServer('');
+                  }}
+                  className="px-3 py-1.5 rounded bg-white/8 hover:bg-white/15 text-slate-300 text-xs cursor-pointer"
+                >
+                  Сброс
+                </button>
+              )}
+            </div>
+          </form>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button
@@ -146,9 +217,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
           <div className="space-y-2.5">
             {rooms.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-400 bg-[#0d1219] rounded border border-white/8">
-                {connected
-                  ? 'Активных комнат пока нет — создайте первый матч.'
-                  : 'Не удалось связаться с WebSocket-сервером. Можно играть локально с ботами.'}
+                Активных онлайн-комнат пока нет — нажмите «Создать матч».
               </div>
             ) : (
               rooms.map((room) => (

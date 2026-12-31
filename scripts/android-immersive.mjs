@@ -1,13 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// 1. Горизонтальная ориентация в AndroidManifest.xml
+// 1. Горизонтальная ориентация и разрешение ws:// LAN-подключений в AndroidManifest.xml
 const manifestPath = 'android/app/src/main/AndroidManifest.xml';
 let xml = fs.readFileSync(manifestPath, 'utf8');
 if (!xml.includes('screenOrientation')) {
   xml = xml.replace('<activity', '<activity\n            android:screenOrientation="sensorLandscape"');
-  fs.writeFileSync(manifestPath, xml, 'utf8');
 }
+if (!xml.includes('usesCleartextTraffic')) {
+  xml = xml.replace('<application', '<application\n        android:usesCleartextTraffic="true"');
+}
+fs.writeFileSync(manifestPath, xml, 'utf8');
 
 // 2. Темы без серых/белых системных полос и вырезов (fullscreen + dark base + shortEdges)
 const stylesXml = `<?xml version="1.0" encoding="utf-8"?>

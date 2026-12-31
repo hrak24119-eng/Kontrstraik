@@ -13,6 +13,11 @@ import { detectMobileDevice } from './game/device';
 import { HudSnapshot, StrikepointEngine } from './game/engine';
 import { loadProfile, loadSettings, saveProfile, saveSettings } from './game/storage';
 import {
+  getLocalFallbackRooms,
+  resolveWebSocketUrl,
+  WsConnectionStatus,
+} from './game/wsUrl';
+import {
   BotDifficulty,
   ClientMessage,
   GameMode,
@@ -22,6 +27,13 @@ import {
   ServerMessage,
   Team,
 } from './game/types';
+
+const SERVER_ADDR_KEY = 'strikepoint_server_url_v1';
+
+function isCapacitorRuntime(): boolean {
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return Boolean(cap?.isNativePlatform?.());
+}
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -37,7 +49,15 @@ export default function App() {
   const [mpOpen, setMpOpen] = useState(false);
   const [tabHeld, setTabHeld] = useState(false);
 
-  const [wsConnected, setWsConnected] = useState(false);
+  const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('offline');
+  const [serverAddress, setServerAddress] = useState<string>(() => {
+    try {
+      return localStorage.getItem(SERVER_ADDR_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [lanUrls, setLanUrls] = useState<string[]>([]);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [matchReward, setMatchReward] = useState(0);
 
@@ -146,10 +166,12 @@ export default function App() {
     };
   }, []);
 
-  // Connect to non-Firebase WebSocket multiplayer server (/ws)
+  const connectToWsRef = useRef<(addr?: string) => void>(() => {});
+
+  // Connect to non-Firebase WebSocket multiplayer server (/ws) with clean timeout (never loops infinitely on APK)
   useEffect(() => {
-    let closed = false;
-    let reconnectTimer = 0;
+    let disposed = false;
+    let connectTimeout = 0;
 
     const send = (msg: ClientMessage) => {
       if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -157,16 +179,78 @@ export default function App() {
       }
     };
 
-    const connect = () => {
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${proto}//${window.location.host}/ws`;
-      const ws = new WebSocket(url);
+    const connect = (customAddr?: string) => {
+      window.clearTimeout(connectTimeout);
+      if (wsRef.current) {
+        wsRef.current.onopen = null;
+        wsRef.current.onmessage = null;
+        wsRef.current.onerror = null;
+        wsRef.current.onclose = null;
+        try {
+          wsRef.current.close();
+        } catch {
+          // Ignore close error
+        }
+        wsRef.current = null;
+      }
+
+      const activeAddr = customAddr !== undefined ? customAddr : serverAddress;
+      const targetUrl = resolveWebSocketUrl(
+        window.location,
+        activeAddr,
+        import.meta.env.VITE_PUBLIC_WS_URL,
+        isCapacitorRuntime()
+      );
+
+      if (!targetUrl) {
+        setWsStatus('offline');
+        setRooms([]);
+        return;
+      }
+
+      setWsStatus('connecting');
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(targetUrl);
+      } catch {
+        setWsStatus('offline');
+        return;
+      }
       wsRef.current = ws;
 
+      connectTimeout = window.setTimeout(() => {
+        if (ws.readyState !== WebSocket.OPEN) {
+          try {
+            ws.close();
+          } catch {
+            // Ignore timeout close error
+          }
+          if (!disposed) {
+            setWsStatus('offline');
+          }
+        }
+      }, 4500);
+
       ws.onopen = () => {
-        if (closed) return;
-        setWsConnected(true);
+        window.clearTimeout(connectTimeout);
+        if (disposed) return;
+        setWsStatus('connected');
         send({ type: 'list_rooms' });
+
+        // Fetch LAN IP hints from /api/health so PC can display IP for phones on Wi-Fi
+        try {
+          const httpBase = targetUrl.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:').replace(/\/ws$/i, '');
+          fetch(`${httpBase}/api/health`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+              if (!disposed && data && Array.isArray(data.lanUrls)) {
+                setLanUrls(data.lanUrls);
+              }
+            })
+            .catch(() => {});
+        } catch {
+          // Ignore optional LAN hint fetch errors
+        }
 
         engineRef.current?.attachOnlineHandlers({
           sendState: (a) =>
@@ -244,18 +328,26 @@ export default function App() {
         }
       };
 
+      ws.onerror = () => {
+        window.clearTimeout(connectTimeout);
+        if (!disposed) {
+          setWsStatus('offline');
+        }
+      };
+
       ws.onclose = () => {
-        setWsConnected(false);
-        if (!closed) {
-          reconnectTimer = window.setTimeout(connect, 3000);
+        window.clearTimeout(connectTimeout);
+        if (!disposed) {
+          setWsStatus('offline');
         }
       };
     };
 
+    connectToWsRef.current = connect;
     connect();
     return () => {
-      closed = true;
-      clearTimeout(reconnectTimer);
+      disposed = true;
+      window.clearTimeout(connectTimeout);
       wsRef.current?.close();
     };
   }, []);
@@ -301,13 +393,33 @@ export default function App() {
     }
   };
 
+  const handleConnectServer = (nextAddr: string) => {
+    const cleaned = nextAddr.trim();
+    setServerAddress(cleaned);
+    try {
+      if (cleaned) localStorage.setItem(SERVER_ADDR_KEY, cleaned);
+      else localStorage.removeItem(SERVER_ADDR_KEY);
+    } catch {
+      // Ignore storage failure
+    }
+    connectToWsRef.current(cleaned);
+  };
+
   const handleJoinRoom = (roomId: string, preferredTeam: Team | 'auto') => {
-    sendWs({
-      type: 'join_room',
-      roomId,
-      nickname: settings.nickname || 'Боец',
-      preferredTeam,
-    });
+    if (wsStatus === 'connected' && !roomId.startsWith('local_')) {
+      sendWs({
+        type: 'join_room',
+        roomId,
+        nickname: settings.nickname || 'Боец',
+        preferredTeam,
+      });
+      return;
+    }
+    const mode: GameMode = roomId === 'local_dm' ? 'deathmatch' : 'competitive';
+    const team: Team = preferredTeam === 'T' ? 'T' : 'CT';
+    setMpOpen(false);
+    engineRef.current?.initLocalMatch(mode, team);
+    engineRef.current?.startPlaying();
   };
 
   const handleCreateRoom = (
@@ -316,7 +428,13 @@ export default function App() {
     difficulty: BotDifficulty,
     roundsToWin: number
   ) => {
-    sendWs({ type: 'create_room', name, mode, difficulty, roundsToWin });
+    if (wsStatus === 'connected') {
+      sendWs({ type: 'create_room', name, mode, difficulty, roundsToWin });
+      return;
+    }
+    setMpOpen(false);
+    engineRef.current?.initLocalMatch(mode, 'CT');
+    engineRef.current?.startPlaying();
   };
 
   const requestLandscapeFullscreen = async () => {
@@ -329,6 +447,7 @@ export default function App() {
     }
   };
 
+  const displayedRooms = wsStatus === 'connected' ? rooms : getLocalFallbackRooms();
   const totalOnlinePlayers = rooms.reduce((acc, r) => acc + r.realPlayers, 0);
   const currentScreen = hud?.screen ?? 'title';
   const modalOpen = buyOpen || inventoryOpen || mpOpen;
@@ -345,7 +464,7 @@ export default function App() {
       {currentScreen === 'title' && !modalOpen && (
         <TitleScreen
           profile={profile}
-          onlineRoomsCount={rooms.length}
+          onlineRoomsCount={displayedRooms.length}
           onlinePlayersCount={totalOnlinePlayers}
           onStart={() => {
             if (isTouchDevice) void requestLandscapeFullscreen();
@@ -353,7 +472,7 @@ export default function App() {
           }}
           onOpenMultiplayer={() => {
             setMpOpen(true);
-            sendWs({ type: 'list_rooms' });
+            if (wsStatus === 'connected') sendWs({ type: 'list_rooms' });
           }}
           onOpenInventory={() => setInventoryOpen(true)}
         />
@@ -443,10 +562,16 @@ export default function App() {
       {/* Real WebSocket Multiplayer Room Browser */}
       {mpOpen && (
         <MultiplayerModal
-          connected={wsConnected}
-          rooms={rooms}
+          status={wsStatus}
+          rooms={displayedRooms}
+          serverAddress={serverAddress}
+          lanUrls={lanUrls}
           nickname={settings.nickname}
-          onRefresh={() => sendWs({ type: 'list_rooms' })}
+          onRefresh={() => {
+            if (wsStatus === 'connected') sendWs({ type: 'list_rooms' });
+            else connectToWsRef.current(serverAddress);
+          }}
+          onConnectServer={handleConnectServer}
           onJoinRoom={handleJoinRoom}
           onCreateRoom={handleCreateRoom}
           onPlayOffline={(team) => {

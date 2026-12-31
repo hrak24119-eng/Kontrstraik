@@ -71,7 +71,7 @@ function startEmbeddedServer(port) {
     ...process.env,
     NODE_ENV: 'production',
     PORT: String(port),
-    HOST: '127.0.0.1',
+    HOST: '0.0.0.0',
     DIST_PATH: distPath,
     ELECTRON_RUN_AS_NODE: '1',
   };

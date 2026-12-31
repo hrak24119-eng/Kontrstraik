@@ -1,6 +1,7 @@
 // server.ts
 import express from "express";
 import http from "http";
+import os from "os";
 import path from "path";
 import fs from "fs";
 import { WebSocket, WebSocketServer } from "ws";
@@ -2028,14 +2029,36 @@ setInterval(() => {
     }
   }
 }, SNAPSHOT_INTERVAL_MS);
+function getLanUrls(port) {
+  const ifaces = os.networkInterfaces();
+  const urls = [];
+  for (const list of Object.values(ifaces)) {
+    if (!list) continue;
+    for (const iface of list) {
+      if (iface.family === "IPv4" && !iface.internal && !iface.address.startsWith("169.254.")) {
+        urls.push(`${iface.address}:${port}`);
+      }
+    }
+  }
+  return urls;
+}
 async function bootstrap() {
   const app = express();
   app.use(express.json());
+  app.use((_req, res, next) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    next();
+  });
   app.get("/api/health", (_req, res) => {
-    res.json({ status: "ok", rooms: rooms.size, players: allClients.size });
+    res.json({
+      status: "ok",
+      rooms: rooms.size,
+      players: allClients.size,
+      lanUrls: getLanUrls(PORT)
+    });
   });
   app.get("/api/rooms", (_req, res) => {
-    res.json({ rooms: getRoomSummaries() });
+    res.json({ rooms: getRoomSummaries(), lanUrls: getLanUrls(PORT) });
   });
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: "/ws" });
